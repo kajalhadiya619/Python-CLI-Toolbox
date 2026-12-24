@@ -179,6 +179,81 @@ def test_organize_directory_category_conflicts_with_file(tmp_path):
         organize_directory(tmp_path)
 
 
+def test_organize_directory_category_conflict_prevents_partial_moves(tmp_path):
+    doc = tmp_path / "a.txt"
+    doc.write_text("doc", encoding="utf-8")
+    conflict = tmp_path / "Images"
+    conflict.write_text("not a folder", encoding="utf-8")
+    photo = tmp_path / "photo.jpg"
+    photo.write_text("img", encoding="utf-8")
+    audio = tmp_path / "z.mp3"
+    audio.write_text("song", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="cannot create category folder"):
+        organize_directory(tmp_path)
+
+    assert doc.read_text(encoding="utf-8") == "doc"
+    assert conflict.read_text(encoding="utf-8") == "not a folder"
+    assert photo.read_text(encoding="utf-8") == "img"
+    assert audio.read_text(encoding="utf-8") == "song"
+    assert not (tmp_path / "Documents").exists()
+    assert not (tmp_path / "Others").exists()
+    assert not (tmp_path / "Audio").exists()
+
+
+def test_organize_directory_others_conflict_prevents_partial_moves(tmp_path):
+    doc = tmp_path / "a.txt"
+    doc.write_text("doc", encoding="utf-8")
+    others = tmp_path / "Others"
+    others.write_text("not a folder", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="cannot create category folder"):
+        organize_directory(tmp_path)
+
+    assert doc.read_text(encoding="utf-8") == "doc"
+    assert others.read_text(encoding="utf-8") == "not a folder"
+    assert not (tmp_path / "Documents").exists()
+
+
+def test_organize_directory_dry_run_category_conflict_raises(tmp_path):
+    conflict = tmp_path / "Images"
+    conflict.write_text("not a folder", encoding="utf-8")
+    photo = tmp_path / "photo.jpg"
+    photo.write_text("img", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="cannot create category folder"):
+        organize_directory(tmp_path, dry_run=True)
+
+    assert conflict.read_text(encoding="utf-8") == "not a folder"
+    assert photo.read_text(encoding="utf-8") == "img"
+
+
+def test_organize_directory_unneeded_category_named_file_moves_to_others(tmp_path):
+    (tmp_path / "Images").write_text("just a file", encoding="utf-8")
+
+    summary = organize_directory(tmp_path)
+
+    assert summary.total_moved == 1
+    assert summary.category_counts == {"Others": 1}
+    assert (tmp_path / "Others" / "Images").read_text(encoding="utf-8") == "just a file"
+
+
+def test_cli_organize_category_conflict_returns_one(tmp_path, capsys):
+    conflict = tmp_path / "Images"
+    conflict.write_text("not a folder", encoding="utf-8")
+    photo = tmp_path / "photo.jpg"
+    photo.write_text("img", encoding="utf-8")
+
+    exit_code = main(["organize", str(tmp_path)])
+    err = capsys.readouterr().err
+
+    assert exit_code == 1
+    assert "cannot create category folder" in err
+    assert conflict.read_text(encoding="utf-8") == "not a folder"
+    assert photo.read_text(encoding="utf-8") == "img"
+    assert not (tmp_path / "Others").exists()
+
+
 def test_format_summary_dry_run_and_renamed(tmp_path):
     images = tmp_path / "Images"
     images.mkdir()

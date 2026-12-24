@@ -176,7 +176,9 @@ def organize_directory(
         category = get_category(item)
         category_dir = target_dir / category
 
-        if category_dir.exists() and not category_dir.is_dir():
+        if (category_dir.exists() or category_dir.is_symlink()) and (
+            not category_dir.is_dir()
+        ):
             raise ValueError(
                 f"Error: cannot create category folder '{category_dir}' "
                 "because a file with that name exists"
@@ -187,10 +189,6 @@ def organize_directory(
         reserved.add(destination)
         renamed = destination.name != item.name
 
-        if not dry_run:
-            category_dir.mkdir(exist_ok=True)
-            shutil.move(str(item), str(destination))
-
         summary.moves.append(
             MoveRecord(
                 source=item,
@@ -199,9 +197,12 @@ def organize_directory(
                 renamed=renamed,
             )
         )
-        summary.category_counts[category] = (
-            summary.category_counts.get(category, 0) + 1
-        )
+        summary.category_counts[category] = summary.category_counts.get(category, 0) + 1
+
+    if not dry_run:
+        for record in summary.moves:
+            record.destination.parent.mkdir(exist_ok=True)
+            shutil.move(str(record.source), str(record.destination))
 
     return summary
 
