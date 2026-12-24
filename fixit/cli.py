@@ -14,6 +14,7 @@ from fixit.numbers import fibonacci
 
 from fixit import (
     __version__,
+    analyzer,
     bases,
     calendars,
     coin,
@@ -394,6 +395,16 @@ def run_url_decode(args: argparse.Namespace) -> None:
     print(urls.url_decode(args.text))
 
 
+def run_analyze(args: argparse.Namespace) -> None:
+    """Analyze a .txt file and print a readable summary report."""
+    result = analyzer.analyze_file(
+        args.file,
+        top_n=args.top,
+        wpm=args.wpm,
+    )
+    print(analyzer.format_analysis(result))
+
+
 def run_organize(args: argparse.Namespace) -> None:
     """Organize files in a directory into category folders by extension."""
     summary = organizer.organize_directory(
@@ -408,6 +419,7 @@ COMMAND_DESCRIPTIONS = {
     "about": "show the fixit version, Python version and repository URL",
     "acronym": "build an acronym from the first letter of every word",
     "age": "calculate age from a birth date",
+    "analyze": "analyze a .txt file for counts, top words and reading time",
     "armstrong": "check whether a non-negative integer is an Armstrong number",
     "anagram": "check if two words or phrases are anagrams",
     "base": "show a non-negative integer in binary, octal and hex",
@@ -566,6 +578,7 @@ COMMAND_TABLE = {
     "completion": run_completion,
     "url-encode": run_url_encode,
     "url-decode": run_url_decode,
+    "analyze": run_analyze,
     "organize": run_organize,
 }
 
@@ -921,6 +934,33 @@ def build_parser() -> argparse.ArgumentParser:
 
     comp = sub.add_parser("completion", help="print a shell completion script")
     comp.add_argument("shell", choices=["bash"], help="shell to generate a script for")
+
+    analyze_parser = sub.add_parser(
+        "analyze", help="analyze a .txt file for counts, top words and reading time"
+    )
+    analyze_parser.add_argument(
+        "file",
+        type=Path,
+        help="path to a .txt file to analyze",
+    )
+    analyze_parser.add_argument(
+        "--top",
+        type=int,
+        default=analyzer.DEFAULT_TOP_N,
+        help=(
+            f"number of most frequent words to show "
+            f"(default: {analyzer.DEFAULT_TOP_N})"
+        ),
+    )
+    analyze_parser.add_argument(
+        "--wpm",
+        type=int,
+        default=analyzer.DEFAULT_WPM,
+        help=(
+            f"reading speed in words per minute "
+            f"(default: {analyzer.DEFAULT_WPM})"
+        ),
+    )
 
     org = sub.add_parser(
         "organize", help="organize files in a directory by extension"
