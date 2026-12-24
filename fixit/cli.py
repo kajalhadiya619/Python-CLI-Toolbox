@@ -1,0 +1,959 @@
+"""Command line entry point: `fixit <command>`."""
+
+import argparse
+import logging
+import math
+import platform
+import sys
+import uuid
+from fixit import vowels
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Optional
+from fixit.numbers import fibonacci
+
+from fixit import (
+    __version__,
+    bases,
+    calendars,
+    coin,
+    colorize,
+    colors,
+    convert,
+    dates,
+    dice,
+    doctor,
+    finance,
+    fizzbuzz,
+    hashing,
+    health,
+    jsonfmt,
+    lorem,
+    morse,
+    numbers,
+    password,
+    percent,
+    primes,
+    roman,
+    rot13,
+    shopping,
+    sizes,
+    stats,
+    strength,
+    textutils,
+    timestamps,
+    urls,
+    wordcount,
+    wordtools,
+)
+from fixit.completion import bash_completion_script
+from fixit.dates import days_until
+
+logger = logging.getLogger(__name__)
+CONVERSIONS = {
+    "c2f": convert.celsius_to_fahrenheit,
+    "f2c": convert.fahrenheit_to_celsius,
+    "c2k": convert.celsius_to_kelvin,
+    "k2c": convert.kelvin_to_celsius,
+    "km2mi": convert.km_to_miles,
+    "mi2km": convert.miles_to_km,
+    "kmh2ms": convert.kmh_to_ms,
+    "ms2kmh": convert.ms_to_kmh,
+    "kmh2mph": convert.kmh_to_mph,
+}
+
+
+def run_wc(args: argparse.Namespace) -> None:
+    if args.file is not None:
+        try:
+            text = args.file.read_text(encoding="utf-8")
+        except OSError:
+            raise ValueError(f"Error: cannot read file '{args.file}'")
+    elif args.text is not None:
+        text = args.text
+    else:
+        raise ValueError("Error: provide text or use --file")
+
+    if not args.json:
+        show_all = not (args.words or args.lines or args.chars)
+        parts = []
+        if show_all or args.words:
+            parts.append(f"words={wordcount.count_words(text)}")
+        if show_all or args.lines:
+            parts.append(f"lines={wordcount.count_lines(text)}")
+        if show_all or args.chars:
+            parts.append(f"chars={wordcount.count_chars(text)}")
+        print(" ".join(parts))
+    else:
+        print(wordcount.prepare_json(text))
+
+
+def run_convert(args: argparse.Namespace) -> None:
+    try:
+        result = CONVERSIONS[args.kind](args.value)
+        print(round(result, args.decimals))
+    except KeyError:
+        raise ValueError(f"Error: unknown conversion '{args.kind}'")
+
+
+def run_password(args: argparse.Namespace) -> None:
+    print(
+        password.generate(
+            args.length,
+            use_symbols=args.symbols,
+            exclude_ambiguous=args.exclude_ambiguous,
+        )
+    )
+
+
+def run_strength(args: argparse.Namespace) -> None:
+    """Print the strength score and label for a password."""
+    score, label = strength.check_strength(args.password)
+    print(f"score={score}/5 {label}")
+
+
+def run_uuid(args: argparse.Namespace) -> None:
+    for _ in range(args.count):
+        print(uuid.uuid4())
+
+
+def run_percent(args: argparse.Namespace) -> None:
+    """Print what percent one number is of another."""
+    print(percent.percent_of(args.part, args.whole))
+
+
+def run_stats(args: argparse.Namespace) -> None:
+    """Print the mean, median and mode of the given numbers."""
+    result = stats.describe(args.numbers)
+    print(
+        f"mean={result['mean']} median={result['median']} "
+        f"mode={result['mode']}"
+    )
+
+
+def run_json(args: argparse.Namespace) -> None:
+    try:
+        print(jsonfmt.format_json(args.raw))
+    except ValueError as e:
+        raise ValueError(f"Error: invalid JSON - {e}")
+
+def run_vowels(args: argparse.Namespace) -> None:
+    vowel_count, consonant_count = vowels.count_vowels_consonants(args.text)
+
+    print(f"vowels={vowel_count} consonants={consonant_count}")
+
+def read_text_arg(text: str) -> str:
+    """Resolve a text argument, reading from stdin when it is '-'."""
+    if text == "-":
+        return sys.stdin.read().rstrip("\r\n")
+    return text
+
+
+def run_palindrome(args: argparse.Namespace) -> None:
+    print(colorize.colorize_bool(textutils.is_palindrome(read_text_arg(args.text))))
+
+
+def run_anagram(args: argparse.Namespace) -> None:
+    """Print whether the two given words or phrases are anagrams."""
+    print(colorize.colorize_bool(textutils.is_anagram(args.first, args.second)))
+
+
+def run_acronym(args: argparse.Namespace) -> None:
+    """Print the acronym built from the first letter of every word."""
+    print(wordtools.acronym(args.phrase))
+
+
+def run_reverse(args: argparse.Namespace) -> None:
+    print(textutils.reverse_words(read_text_arg(args.text)))
+
+
+def run_top_words(args: argparse.Namespace) -> None:
+    for word, count in wordcount.top_words(args.text, args.n):
+        print(f"{word}: {count}")
+
+
+def run_slugify(args: argparse.Namespace) -> None:
+    print(textutils.slugify(args.text))
+
+def run_case(args: argparse.Namespace) -> None:
+    """Convert text into the requested case or naming convention."""
+    print(textutils.convert_case(args.style, args.text))
+
+
+def run_char_freq(args: argparse.Namespace) -> None:
+    """Print how often each letter or digit appears in the text."""
+    for char, count in wordtools.character_frequencies(args.text):
+        print(f"{char}: {count}")
+
+def run_prime(args: argparse.Namespace) -> None:
+    """Check whether a number is prime."""
+    number = args.number
+
+    if primes.is_prime(number):
+        print(f"{number} is prime")
+    else:
+        print(f"{number} is not prime")
+
+
+def run_roman(args: argparse.Namespace) -> None:
+    value = args.value
+
+    try:
+        number = int(value)
+    except ValueError:
+        try:
+            print(roman.from_roman(value))
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        return
+
+    try:
+        print(roman.to_roman(number))
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def run_calendar(args: argparse.Namespace) -> None:
+    """Print a calendar for one month."""
+    print(calendars.month_calendar(args.year, args.month), end="")
+
+
+def run_color(args: argparse.Namespace) -> None:
+    """Print the hex color as RGB, or the RGB triple as hex."""
+    print(colors.convert_color(args.value))
+
+
+def run_rot13(args: argparse.Namespace) -> None:
+    """Print the text with every letter shifted by 13 places."""
+    print(rot13.rot13(args.text))
+
+
+def run_leap_year(args: argparse.Namespace) -> None:
+    try:
+        year = int(args.year)
+        result = dates.is_leap_year(year)
+        print(colorize.colorize_bool(result))
+    except ValueError as exc:
+        raise ValueError(f"Invalid year: {args.year}") from exc
+
+def run_lorem(args: argparse.Namespace) -> None:
+    print(lorem.generate(args.words))
+
+def run_coin(args: argparse.Namespace) -> None:
+    for result in coin.flip(args.count):
+        print(result)
+
+
+def run_dice(args: argparse.Namespace) -> None:
+    rolls, total = dice.roll_dice(args.notation)
+    print(f"rolls: {' '.join(map(str, rolls))}  total: {total}")
+
+
+def run_bmi(args: argparse.Namespace) -> None:
+    bmi = health.calculate_bmi(args.kg, args.cm)
+
+    if bmi < 18.5:
+        category = "Underweight"
+    elif bmi < 25:
+        category = "Normal"
+    elif bmi < 30:
+        category = "Overweight"
+    else:
+        category = "Obese"
+
+    print(f"{bmi:.1f} {category}")
+
+def run_fizzbuzz(args: argparse.Namespace) -> None:
+    """Print FizzBuzz values from 1 to n."""
+    for item in fizzbuzz.fizzbuzz(args.n):
+        print(item)
+
+
+def run_base(args: argparse.Namespace) -> None:
+    """Print a number in binary, octal and hexadecimal."""
+    print(bases.to_bases(args.number))
+
+
+def run_hash(args: argparse.Namespace) -> None:
+    """Print the hex digest of the given text."""
+    print(hashing.hash_text(args.text, args.algo))
+
+
+def run_days_until(args: argparse.Namespace) -> None:
+    """Print the number of days until the given date."""
+    days = days_until(args.date)
+    if days < 0:
+        print("This date has already passed.")
+    else:
+        print(days)
+
+
+def run_age(args: argparse.Namespace) -> None:
+    """Print the age in completed years for a birth date."""
+    print(dates.age_in_years(args.birth))
+
+
+def run_timestamp(args: argparse.Namespace) -> None:
+    """Print a Unix timestamp as a readable UTC date."""
+    print(timestamps.format_timestamp(args.timestamp))
+
+
+def run_gcd(args: argparse.Namespace) -> None:
+    """Print the greatest common divisor and least common multiple."""
+    divisor, multiple = numbers.gcd_lcm(args.a, args.b)
+    print(f"gcd={divisor} lcm={multiple}")
+
+
+def run_digit_sum(args: argparse.Namespace) -> None:
+    """Print the sum of the digits of a number."""
+    print(numbers.digit_sum(args.number, root=args.root))
+
+
+def run_armstrong(args: argparse.Namespace) -> None:
+    """Print True if the number is an Armstrong number, otherwise False."""
+    print(colorize.colorize_bool(numbers.is_armstrong(args.number)))
+
+def run_fibonacci(args: argparse.Namespace) -> None:
+    """Print the first N Fibonacci numbers."""
+    result = numbers.fibonacci(args.n)
+    print(" ".join(map(str, result)))
+
+def run_collatz(args: argparse.Namespace) -> None:
+    """Print the Collatz sequence of a positive integer."""
+    print(" ".join(str(value) for value in numbers.collatz_sequence(args.n)))
+
+
+def run_morse(args: argparse.Namespace) -> None:
+    try:
+        if args.decode:
+            print(morse.decode(args.text))
+        else:
+            print(morse.encode(args.text))
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def run_tip(args: argparse.Namespace) -> None:
+    """Print the tip, total and per-person share for a bill."""
+    result = shopping.split_bill(args.amount, args.percent, args.people)
+    print(
+        f"tip={result['tip']} total={result['total']} "
+        f"per_person={result['per_person']}"
+    )
+
+
+def run_gst(args: argparse.Namespace) -> None:
+    """Print the GST and total for an amount."""
+    result = shopping.calculate_gst(args.amount, args.rate, args.inclusive)
+    print(f"gst={result['gst']} total={result['total']}")
+
+
+def run_bytes(args: argparse.Namespace) -> None:
+    """Print a byte count as a human-friendly size."""
+    print(sizes.format_size(args.size))
+
+
+def run_interest(args: argparse.Namespace) -> None:
+    """Print the interest and total for a deposit or loan."""
+    result = finance.calculate_interest(
+        args.principal, args.rate, args.years, args.compound
+    )
+    print(f"interest={result['interest']} total={result['total']}")
+
+
+def run_emi(args: argparse.Namespace) -> None:
+    """Print the monthly loan EMI."""
+    emi = finance.calculate_emi(args.principal, args.rate, args.years)
+    print(f"emi={emi}")
+
+
+def run_sip(args: argparse.Namespace) -> None:
+    """Print the invested amount, estimated value and gain for a SIP."""
+    result = finance.calculate_sip(args.amount, args.rate, args.years)
+    print(
+        f"invested={result['invested']:.2f} "
+        f"value={result['value']:.2f} "
+        f"gain={result['gain']:.2f}"
+    )
+
+
+def run_discount(args: argparse.Namespace) -> None:
+    """Print the final price and the amount saved after a discount."""
+    result = shopping.apply_discount(args.price, args.discount)
+    print(f"final={result['final']} saved={result['saved']}")
+
+
+def run_url_encode(args: argparse.Namespace) -> None:
+    """Print the text percent-encoded for use in a URL."""
+    print(urls.url_encode(args.text))
+
+
+def run_url_decode(args: argparse.Namespace) -> None:
+    """Print the text decoded from percent-encoding."""
+    print(urls.url_decode(args.text))
+
+
+COMMAND_DESCRIPTIONS = {
+    "about": "show the fixit version, Python version and repository URL",
+    "acronym": "build an acronym from the first letter of every word",
+    "age": "calculate age from a birth date",
+    "armstrong": "check whether a non-negative integer is an Armstrong number",
+    "anagram": "check if two words or phrases are anagrams",
+    "base": "show a non-negative integer in binary, octal and hex",
+    "bmi": "calculate Body Mass Index",
+    "vowels": "count vowels and consonants in a text",
+    "bytes": "show a byte count in a human-readable unit",
+    "calendar": "print a calendar for a month",
+    "case": "convert text between cases and naming conventions",
+    "char-freq": "count how often each letter or digit appears",
+    "coin": "flip a coin",
+    "completion": "print a shell completion script",
+    "collatz": "print the Collatz sequence of a positive integer",
+    "convert": "convert units",
+    "days-until": "count the days until a date",
+    "dice": "roll dice using NdM notation",
+    "doctor": "check that fixit is installed correctly",
+    "fizzbuzz": "print FizzBuzz sequence up to n",
+    "gcd": "greatest common divisor and least common multiple of two numbers",
+    "digit-sum": "add up the digits of a non-negative integer",
+    "gst": "calculate GST on an amount",
+    "discount": "show the final price after a discount",
+    "hash": "print the hash of a text",
+    "interest": "calculate simple or compound interest",
+    "emi": "calculate monthly loan EMI",
+    "sip": "estimate the value of a monthly investment (SIP)",
+    "json": "pretty-print JSON",
+    "leap-year": "check if a year is a leap year",
+    "list": "list every command with a short description",
+    "lorem": "generate lorem ipsum text",
+    "morse": "encode or decode Morse code",
+    "palindrome": "check if text is a palindrome",
+    "password": "generate a password",
+    "percent": "calculate a percentage of a number",
+    "prime": "check whether a number is prime",
+    "reverse": "reverse the words in a sentence",
+    "tip": "split a bill with a tip between people",
+    "color": "convert between hex colors and RGB",
+    "roman": "convert numbers and Roman numerals",
+    "rot13": "shift every letter by 13 places",
+    "slugify": "convert text into a URL-friendly slug",
+    "sort-words": "sort the words of a sentence",
+    "stats": "calculate the mean, median and mode of numbers",
+    "strength": "check the strength of a password",
+    "timestamp": "convert a Unix timestamp to a readable UTC date",
+    "top-words": "show the most frequent words",
+    "unique": "remove repeated words, keeping the first occurrence",
+    "reading-time": "estimate how long text takes to read",
+    "uuid": "generate UUIDs",
+    "wc": "count words, lines and characters",
+    "url-encode": "percent-encode text for use in a URL",
+    "url-decode": "decode percent-encoded text",
+}
+
+
+def run_sort_words(args: argparse.Namespace) -> None:
+    """Print the words of the text in sorted order."""
+    print(wordtools.sort_words(args.text, by_length=args.by_length, reverse=args.reverse))
+
+
+def run_unique(args: argparse.Namespace) -> None:
+    """Print the text with repeated words removed."""
+    print(wordtools.remove_duplicate_words(args.text))
+
+
+def run_list(args: argparse.Namespace) -> None:
+    """Print every command in alphabetical order with its description."""
+    for name in sorted(COMMAND_DESCRIPTIONS):
+        print(f"{name}: {COMMAND_DESCRIPTIONS[name]}")
+
+
+REPO_URL = "https://github.com/codepiyusss/open_source_issue_contribution"
+
+
+def run_about(args: argparse.Namespace) -> None:
+    """Print the fixit version, the Python version and the repository URL."""
+    print(f"fixit {__version__}")
+    print(f"Python {platform.python_version()}")
+    print(f"Repository: {REPO_URL}")
+
+
+def run_doctor(args: argparse.Namespace) -> None:
+    """Print checks for the Python version, package location and PATH."""
+    for line in doctor.format_installation(doctor.check_installation()):
+        print(line)
+
+
+def run_reading_time(args: argparse.Namespace) -> None:
+    """Print the estimated reading time for text."""
+    minutes = wordtools.reading_time(args.text, args.wpm)
+    print(f"{minutes} min read")
+
+
+def run_completion(args: argparse.Namespace) -> None:
+    """Print a shell completion script listing every fixit command."""
+    subparsers = next(
+        action
+        for action in build_parser()._actions
+        if isinstance(action, argparse._SubParsersAction)
+    )
+    print(bash_completion_script(list(subparsers.choices)), end="")
+
+COMMAND_TABLE = {
+    "wc": run_wc,
+    "convert": run_convert,
+    "password": run_password,
+    "percent": run_percent,
+    "stats": run_stats,
+    "vowels": run_vowels,
+    "strength": run_strength,
+    "uuid": run_uuid,
+    "json": run_json,
+    "palindrome": run_palindrome,
+    "anagram": run_anagram,
+    "acronym": run_acronym,
+    "reverse": run_reverse,
+    "slugify": run_slugify,
+    "case": run_case,
+    "char-freq": run_char_freq,
+    "top-words": run_top_words,
+    "sort-words": run_sort_words,
+    "unique": run_unique,
+    "reading-time": run_reading_time,
+    "roman": run_roman,
+    "calendar": run_calendar,
+    "color": run_color,
+    "rot13": run_rot13,
+    "leap-year": run_leap_year,
+    "fibonacci": run_fibonacci,
+    "prime": run_prime,
+    "lorem": run_lorem,
+    "coin": run_coin,
+    "dice": run_dice,
+    "bmi": run_bmi,
+    "fizzbuzz": run_fizzbuzz,
+    "gcd": run_gcd,
+    "digit-sum": run_digit_sum,
+    "collatz": run_collatz,
+    "armstrong": run_armstrong,
+    "base": run_base,
+    "hash": run_hash,
+    "days-until": run_days_until,
+    "age": run_age,
+    "timestamp": run_timestamp,
+    "morse": run_morse,
+    "tip": run_tip,
+    "gst": run_gst,
+    "bytes": run_bytes,
+    "interest": run_interest,
+    "emi": run_emi,
+    "sip": run_sip,
+    "discount": run_discount,
+    "list": run_list,
+    "about": run_about,
+    "doctor": run_doctor,
+    "completion": run_completion,
+    "url-encode": run_url_encode,
+    "url-decode": run_url_decode,
+}
+
+def finite_float(value: str) -> float:
+    number = float(value)
+
+    if not math.isfinite(number):
+        raise argparse.ArgumentTypeError("value must be a finite number")
+
+    return number
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser for the fixit command-line interface.
+
+    Example:
+        parser = build_parser()
+        args = parser.parse_args(["wc", "hello world"])
+        assert args.command == "wc"
+    """
+    parser = argparse.ArgumentParser(
+        prog="fixit",
+        description="A tiny toolbox to practice open source.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples:
+    fixit wc "hello world"
+    fixit convert 100 c2f
+    fixit password --length 16 --symbols
+    fixit roman 42
+    fixit prime 17
+    """,
+    )
+    parser.add_argument("--version", action="version", version=f"fixit {__version__}")
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="enable verbose logging",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    
+    vowels_parser = sub.add_parser(
+        "vowels",
+        help="count vowels and consonants in a text",
+    )
+
+    vowels_parser.add_argument(
+        "text",
+        type=str,
+        help="text to analyze",
+    )
+    
+    wc = sub.add_parser("wc", help="count words, lines and characters")
+    wc.add_argument("text", nargs="?")
+    wc.add_argument("--file", type=Path, help="read text from a file")
+    wc.add_argument("--json", action="store_true", help="output counts as JSON")
+    wc.add_argument("--words", action="store_true", help="show only the word count")
+    wc.add_argument("--lines", action="store_true", help="show only the line count")
+    wc.add_argument("--chars", action="store_true", help="show only the character count")
+
+    cv = sub.add_parser("convert", help="convert units")
+    cv.add_argument("value", type=finite_float)
+    cv.add_argument("kind", choices=sorted(CONVERSIONS))
+    cv.add_argument(
+        "--decimals", type=int, default=2, help="digits after the decimal point (default: 2)"
+    )
+
+    pw = sub.add_parser("password", help="generate a password")
+    pw.add_argument("--length", type=int, default=12)
+    pw.add_argument("--symbols", action="store_true")
+    pw.add_argument(
+        "--exclude-ambiguous",
+        action="store_true",
+        help="exclude visually similar characters (0, O, o, 1, l, I)",
+    )
+
+    pc = sub.add_parser("percent", help="calculate a percentage of a number")
+    pc.add_argument("part", type=finite_float, help="percentage to take, such as 15 for 15%%")
+    pc.add_argument("whole", type=finite_float, help="number to take the percentage of")
+
+    stats_parser = sub.add_parser(
+        "stats", help="calculate the mean, median and mode of numbers"
+    )
+    stats_parser.add_argument(
+        "numbers", nargs="+", type=finite_float, help="numbers to summarize"
+    )
+
+    st = sub.add_parser("strength", help="check the strength of a password")
+    st.add_argument("password", help="password to check")
+
+    uid = sub.add_parser("uuid", help="generate UUIDs")
+    uid.add_argument("--count", type=int, default=1)
+
+    js = sub.add_parser("json", help="pretty-print JSON")
+    js.add_argument("raw")
+
+    pal = sub.add_parser("palindrome", help="check if text is a palindrome")
+    pal.add_argument("text")
+
+    ana = sub.add_parser(
+        "anagram", help="check if two words or phrases are anagrams"
+    )
+    ana.add_argument("first", help="first word or phrase")
+    ana.add_argument("second", help="second word or phrase")
+
+    acr = sub.add_parser("acronym", help="build an acronym from a phrase")
+    acr.add_argument(
+        "phrase", help="phrase to shorten, such as 'portable network graphics'"
+    )
+
+    rw = sub.add_parser("reverse", help="reverse the words in a sentence")
+    rw.add_argument("text")
+
+    sw = sub.add_parser("sort-words", help="sort the words of a sentence")
+    sw.add_argument("text")
+    sw.add_argument(
+        "--by-length", action="store_true", help="sort by word length instead of alphabetically"
+    )
+    sw.add_argument("--reverse", action="store_true", help="reverse the sort order")
+
+    sg = sub.add_parser("slugify", help="convert text into a URL-friendly slug")
+    sg.add_argument("text")
+
+    case_parser = sub.add_parser(
+        "case",
+        help="convert text between cases and naming conventions",
+    )
+    case_parser.add_argument(
+        "style",
+        choices=["upper", "lower", "title", "snake", "kebab", "camel", "pascal"],
+        help="target text case or naming convention",
+    )
+    case_parser.add_argument("text", help="text to convert")
+
+    cf = sub.add_parser(
+        "char-freq", help="count how often each letter or digit appears"
+    )
+    cf.add_argument("text", help="text to count characters in")
+
+    top = sub.add_parser("top-words", help="show the most frequent words")
+    top.add_argument("text")
+    top.add_argument(
+        "--n", type=int, default=3, help="number of words to show (default: 3)"
+    )
+
+    uq = sub.add_parser("unique", help="remove repeated words, keeping the first occurrence")
+    uq.add_argument("text")
+
+    rt = sub.add_parser("reading-time", help="estimate how long text takes to read")
+    rt.add_argument("text")
+    rt.add_argument(
+        "--wpm", type=int, default=200,
+        help="reading speed in words per minute (default: 200)",
+    )
+
+    rom = sub.add_parser("roman", help="convert numbers and Roman numerals")
+    rom.add_argument("value")
+
+    cal = sub.add_parser("calendar", help="print a calendar for a month")
+    cal.add_argument("year", type=int, help="year (1-9999)")
+    cal.add_argument("month", type=int, help="month (1-12)")
+
+    col = sub.add_parser("color", help="convert between hex colors and RGB")
+    col.add_argument(
+        "value",
+        help="hex color like '#ff8800' or RGB triple like '255,136,0'",
+    )
+
+    rot = sub.add_parser("rot13", help="shift every letter by 13 places")
+    rot.add_argument("text", help="text to shift")
+
+    ly = sub.add_parser("leap-year", help="check if a year is a leap year")
+    ly.add_argument("year")
+
+    prime = sub.add_parser("prime", help="check whether a number is prime")
+    prime.add_argument("number", type=int)
+    
+    
+    digit_sum_parser = sub.add_parser(
+        "digit-sum",
+        help="add up the digits of a number",
+    )
+
+    digit_sum_parser.add_argument(
+        "number",
+        type=int,
+        help="non-negative integer",
+    )
+
+    digit_sum_parser.add_argument(
+        "--root",
+        action="store_true",
+        help="repeat the digit sum until one digit remains",
+    )
+
+
+    lorem_parser = sub.add_parser("lorem", help="generate lorem ipsum text")
+    lorem_parser.add_argument("--words", type=int, default=20)
+
+    cn = sub.add_parser("coin", help="flip a coin")
+    cn.add_argument("--count", type=int, default=1, help="number of flips (default: 1)")
+
+    dice_parser = sub.add_parser("dice", help="roll dice using NdM notation")
+    dice_parser.add_argument("notation", help="dice notation, such as 2d6")
+
+    bmi = sub.add_parser("bmi", help="calculate Body Mass Index")
+    bmi.add_argument("--kg", type=finite_float, required=True, help="weight in kilograms")
+    bmi.add_argument("--cm", type=finite_float, required=True, help="height in centimeters")
+
+    fb = sub.add_parser("fizzbuzz", help="print FizzBuzz sequence up to n")
+    fb.add_argument("n", type=int, help="upper limit (must be at least 1)")
+
+    gcd_parser = sub.add_parser(
+        "gcd", help="greatest common divisor and least common multiple of two numbers"
+    )
+    gcd_parser.add_argument("a", type=int, help="first positive integer")
+    gcd_parser.add_argument("b", type=int, help="second positive integer")
+
+    armstrong_parser = sub.add_parser(
+        "armstrong", help="check whether a non-negative integer is an Armstrong number"
+    )
+    armstrong_parser.add_argument("number", type=int, help="non-negative integer")
+    fibonacci_parser = sub.add_parser(
+        "fibonacci",
+        help="print the first N Fibonacci numbers",
+    )
+
+    fibonacci_parser.add_argument(
+        "n",
+        type=int,
+        help="number of Fibonacci numbers to print (1-1000)",
+    )
+    collatz_parser = sub.add_parser(
+        "collatz", help="print the Collatz sequence of a positive integer"
+    )
+    collatz_parser.add_argument("n", type=int, help="starting positive integer")
+
+    base = sub.add_parser(
+        "base", help="show a non-negative integer in binary, octal and hex"
+    )
+    base.add_argument("number", type=int, help="non-negative integer")
+
+    hs = sub.add_parser("hash", help="print the hash of a text")
+    hs.add_argument("text", help="text to hash")
+    hs.add_argument(
+        "--algo",
+        choices=hashing.SUPPORTED_ALGORITHMS,
+        default="sha256",
+        help="hash algorithm (default: sha256)",
+    )
+
+    du = sub.add_parser("days-until", help="count the days until a date")
+    du.add_argument("date", help="target date in YYYY-MM-DD format")
+
+    age_parser = sub.add_parser("age", help="calculate age from a birth date")
+    age_parser.add_argument("birth", help="birth date in YYYY-MM-DD format")
+
+    ts = sub.add_parser(
+        "timestamp", help="convert a Unix timestamp to a readable UTC date"
+    )
+    ts.add_argument("timestamp", type=int, help="Unix timestamp in seconds")
+
+    morse_parser = sub.add_parser("morse", help="Encode or decode Morse code")
+    morse_parser.add_argument("text", help="text or Morse code to process")
+    morse_parser.add_argument("--decode", action="store_true", help="decode Morse code to text")
+
+    url_encode_parser = sub.add_parser(
+        "url-encode", help="percent-encode text for use in a URL"
+    )
+    url_encode_parser.add_argument("text", help="text to encode")
+
+    url_decode_parser = sub.add_parser(
+        "url-decode", help="decode percent-encoded text"
+    )
+    url_decode_parser.add_argument("text", help="percent-encoded text to decode")
+
+    tip = sub.add_parser("tip", help="split a bill with a tip between people")
+    tip.add_argument("amount", type=finite_float, help="bill amount before tip")
+    tip.add_argument("--percent", type=finite_float, default=10, help="tip percentage (default: 10)")
+    tip.add_argument("--people", type=int, default=1, help="number of people (default: 1)")
+
+    gst = sub.add_parser("gst", help="calculate GST on an amount")
+    gst.add_argument("amount", type=finite_float, help="amount to calculate GST on")
+    gst.add_argument(
+        "--rate",
+        type=finite_float,
+        default=18,
+        help="GST rate percentage (default: 18)",
+    )
+    gst.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="treat the amount as already including GST",
+    )
+
+    sz = sub.add_parser("bytes", help="show a byte count in a human-readable unit")
+    sz.add_argument("size", type=int, help="number of bytes")
+
+    interest = sub.add_parser(
+        "interest", help="calculate simple or compound interest"
+    )
+    interest.add_argument("principal", type=finite_float, help="starting amount")
+    interest.add_argument(
+        "--rate", type=finite_float, required=True, help="annual rate in percent"
+    )
+    interest.add_argument(
+        "--years", type=finite_float, required=True, help="number of years"
+    )
+    interest.add_argument(
+        "--compound", action="store_true", help="compound the interest yearly"
+    )
+
+    emi = sub.add_parser("emi", help="calculate monthly loan EMI")
+    emi.add_argument(
+        "--principal", type=finite_float, required=True, help="loan principal"
+    )
+    emi.add_argument(
+        "--rate", type=finite_float, required=True,
+        help="annual interest rate in percent"
+    )
+    emi.add_argument(
+        "--years", type=finite_float, required=True,
+        help="loan duration in years"
+    )
+
+    sip = sub.add_parser("sip", help="estimate the value of a monthly investment (SIP)")
+    sip.add_argument("amount", type=finite_float, help="monthly investment amount")
+    sip.add_argument(
+        "--rate",
+        type=finite_float,
+        required=True,
+        help="expected annual return in percent",
+    )
+    sip.add_argument(
+        "--years",
+        type=finite_float,
+        required=True,
+        help="investment duration in years",
+    )
+
+    discount = sub.add_parser("discount", help="show the final price after a discount")
+    discount.add_argument("price", type=finite_float, help="original price (0 or more)")
+    discount.add_argument(
+        "discount", type=finite_float, help="discount percentage (0-100)"
+    )
+
+    lst = sub.add_parser("list", help="list every command with a short description")
+
+    sub.add_parser(
+        "about", help="show the fixit version, Python version and repository URL"
+    )
+
+    sub.add_parser("doctor", help="check that fixit is installed correctly")
+
+    comp = sub.add_parser("completion", help="print a shell completion script")
+    comp.add_argument("shell", choices=["bash"], help="shell to generate a script for")
+
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Run a fixit command and return its exit status.
+
+    Example:
+        main(["convert", "100", "c2f"]) prints 212.0 and returns 0.
+    """
+    parser = build_parser()
+
+    if argv is None:
+        argv = sys.argv[1:]
+
+    try:
+        args = parser.parse_args(argv)
+        if args.command is None:
+            parser.print_usage(sys.stderr)
+            sys.exit(2)
+
+        logging.basicConfig(
+            level=logging.DEBUG if args.verbose else logging.WARNING,
+            format="%(levelname)s: %(message)s",
+            stream=sys.stderr,
+            force=True,
+        )
+
+        logger.debug("running command %s", args.command)
+
+        if args.command is None:
+            parser.print_usage(sys.stderr)
+            parser.exit(2)
+
+        if args.command == "shell":
+            from fixit.shell import run_shell
+
+            run_shell()
+            return 0
+
+        COMMAND_TABLE[args.command](args)
+        return 0
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

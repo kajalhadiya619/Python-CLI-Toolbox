@@ -1,0 +1,431 @@
+import io
+import json
+
+import pytest
+
+from fixit.cli import main
+from fixit.cli import build_parser
+
+
+def test_password_excludes_ambiguous_characters(capsys):
+    result = main(["password", "--length", "500", "--exclude-ambiguous", "--symbols"])
+    password = capsys.readouterr().out.rstrip("\n")
+
+    assert result == 0
+    assert len(password) == 500
+    assert set(password).isdisjoint("0Oo1lI")
+
+
+def test_version(capsys):
+    try:
+        main(["--version"])
+    except SystemExit:
+        pass
+    assert "fixit" in capsys.readouterr().out
+
+
+def test_palindrome_command(capsys):
+    result = main(["palindrome", "level"])
+    assert result == 0
+    assert capsys.readouterr().out == "True\n"
+
+
+def test_palindrome_false_output_has_no_extra_whitespace(capsys):
+    result = main(["palindrome", "hello"])
+    assert result == 0
+    assert capsys.readouterr().out == "False\n"
+
+
+def test_reverse_command(capsys):
+    result = main(["reverse", "hello world"])
+    assert result == 0
+    assert capsys.readouterr().out == "world hello\n"
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [("29", "29 is prime"), ("1", "1 is not prime")],
+)
+def test_prime_command(capsys, number, expected):
+    result = main(["prime", number])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == expected
+
+@pytest.mark.parametrize(
+    ("style", "expected"),
+    [
+        ("snake", "hello_world"),
+        ("kebab", "hello-world"),
+        ("camel", "helloWorld"),
+        ("pascal", "HelloWorld"),
+    ],
+)
+def test_case_command(capsys, style, expected):
+    result = main(["case", style, "Hello World"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == expected
+
+@pytest.mark.parametrize(
+    ("style", "text", "expected"),
+    [
+        ("upper", "hello world", "HELLO WORLD"),
+        ("lower", "HELLO WORLD", "hello world"),
+        ("title", "hello world", "Hello World"),
+    ],
+)
+def test_case_command_text_styles(capsys, style, text, expected):
+    result = main(["case", style, text])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
+def test_case_command_mixed_separators(capsys):
+    result = main(["case", "camel", "HELLO_world-example"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "helloWorldExample"
+
+def test_case_command_invalid_style():
+    with pytest.raises(SystemExit):
+        main(["case", "random", "Hello World"])
+
+def test_wc_file_option(tmp_path, capsys):
+    file_path = tmp_path / "sample.txt"
+    file_path.write_text("hello world\nhow are you", encoding="utf-8")
+
+    result = main(["wc", "--file", str(file_path)])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "words=5 lines=2 chars=23"
+
+
+def test_wc_file_not_found(capsys):
+    result = main(["wc", "--file", "missing_file.txt"])
+
+    assert result == 1
+    assert "missing_file.txt" in capsys.readouterr().err
+
+def test_wc_words_flag(capsys):
+    result = main(["wc", "hello world", "--words"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "words=2"
+
+
+def test_palindrome_reads_stdin_when_text_is_dash(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("racecar\n"))
+
+    result = main(["palindrome", "-"])
+
+    assert result == 0
+    assert capsys.readouterr().out == "True\n"
+
+
+def test_reverse_reads_stdin_when_text_is_dash(capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("hello world\n"))
+
+    result = main(["reverse", "-"])
+
+    assert result == 0
+    assert capsys.readouterr().out == "world hello\n"
+
+
+def test_wc_lines_flag(capsys):
+    result = main(["wc", "one\ntwo\nthree", "--lines"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "lines=3"
+
+
+def test_wc_chars_flag(capsys):
+    result = main(["wc", "hello world", "--chars"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "chars=11"
+
+
+def test_wc_multiple_flags_keep_fixed_order(capsys):
+    result = main(["wc", "hello world", "--chars", "--words"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "words=2 chars=11"
+
+
+def test_wc_default_prints_all_counts(capsys):
+    result = main(["wc", "hello world"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "words=2 lines=1 chars=11"
+
+
+def test_wc_json_output(capsys):
+    result = main(["wc", "a b", "--json"])
+
+    captured = capsys.readouterr()
+    output = json.loads(captured.out)
+
+    assert result == 0
+    assert output == {
+        "words": 2,
+        "lines": 1,
+        "chars": 3,
+    }
+
+
+def test_top_words_command(capsys):
+    result = main(["top-words", "Cat dog CAT bird dog.", "--n", "2"])
+
+    assert result == 0
+    assert capsys.readouterr().out == "cat: 2\ndog: 2\n"
+
+
+def test_top_words_command_defaults_to_three(capsys):
+    result = main(["top-words", "one two three four"])
+
+    assert result == 0
+    assert capsys.readouterr().out == "one: 1\ntwo: 1\nthree: 1\n"
+
+
+def test_roman_number_to_numeral(capsys):
+    result = main(["roman", "1994"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "MCMXCIV"
+
+
+def test_roman_numeral_to_number(capsys):
+    result = main(["roman", "MCMXCIV"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "1994"
+
+
+def test_roman_out_of_range(capsys):
+    result = main(["roman", "4000"])
+
+    assert result == 1
+    assert "between 1 and 3999" in capsys.readouterr().err
+
+
+def test_roman_invalid_numeral(capsys):
+    result = main(["roman", "IIII"])
+
+    assert result == 1
+    assert "not a valid Roman numeral" in capsys.readouterr().err
+
+
+def test_calendar_command(capsys):
+    result = main(["calendar", "2026", "12"])
+
+    assert result == 0
+    assert "December 2026" in capsys.readouterr().out
+
+
+def test_calendar_invalid_month(capsys):
+    result = main(["calendar", "2026", "13"])
+
+    assert result == 1
+    assert "month must be between 1 and 12" in capsys.readouterr().err
+
+
+def test_convert_rounds_to_two_decimals_by_default(capsys):
+    result = main(["convert", "100", "f2c"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "37.78"
+
+
+def test_convert_decimals_option(capsys):
+    result = main(["convert", "100", "f2c", "--decimals", "4"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "37.7778"
+
+
+def test_convert_whole_result_keeps_trailing_zero(capsys):
+    result = main(["convert", "100", "c2f"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "212.0"
+
+
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_convert_rejects_non_finite_values(value):
+    with pytest.raises(SystemExit):
+        main(["convert", value, "c2f"])
+
+
+def test_convert_unknown_kind_is_usage_error(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        main(["convert", "10", "nonsense"])
+
+    assert excinfo.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag", ["--verbose", "-v"])
+def test_verbose_flag_logs_command_to_stderr(capsys, flag):
+    result = main([flag, "wc", "hello world"])
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert captured.out.strip() == "words=2 lines=1 chars=11"
+    assert "DEBUG: running command wc" in captured.err
+
+
+def test_without_verbose_does_not_log_debug(capsys):
+    result = main(["wc", "hello world"])
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert captured.out.strip() == "words=2 lines=1 chars=11"
+    assert "DEBUG" not in captured.err
+
+
+def test_no_command_shows_error(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main([])
+
+    assert exc_info.value.code == 2
+
+    captured = capsys.readouterr()
+    assert "usage" in captured.err.lower()
+
+
+@pytest.mark.parametrize("flag", ["-v", "--verbose"])
+def test_verbose_without_command_shows_usage_error(capsys, flag):
+    with pytest.raises(SystemExit) as exc_info:
+        main([flag])
+
+    assert exc_info.value.code == 2
+
+    captured = capsys.readouterr()
+    assert "usage" in captured.err.lower()
+    assert captured.out == ""
+
+
+def test_no_command_error_goes_to_stderr_only(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main([])
+
+    assert exc_info.value.code == 2
+
+    captured = capsys.readouterr()
+    assert "usage:" in captured.err.lower()
+    assert captured.out == ""
+
+
+def test_no_command_usage_message_names_the_program(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main([])
+
+    assert exc_info.value.code == 2
+
+    captured = capsys.readouterr()
+    assert "fixit" in captured.err.lower()
+
+
+def test_unknown_command_shows_usage_error(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main(["definitely-not-a-command"])
+
+    assert exc_info.value.code == 2
+
+    captured = capsys.readouterr()
+    assert "usage" in captured.err.lower()
+    assert captured.out == ""
+
+
+def test_help_shows_examples(capsys):
+    parser = build_parser()
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(["--help"])
+
+    assert exc_info.value.code == 0
+
+    captured = capsys.readouterr()
+    assert "Examples" in captured.out
+    assert "fixit wc" in captured.out
+def test_help_shows_examples(capsys):
+    parser = build_parser()
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(["--help"])
+
+    assert exc_info.value.code == 0
+
+    captured = capsys.readouterr()
+    assert "Examples" in captured.out
+    assert "fixit wc" in captured.out
+
+
+def test_about_prints_version_python_and_repo(capsys):
+    import platform
+
+    from fixit import __version__
+
+    result = main(["about"])
+    lines = capsys.readouterr().out.splitlines()
+
+    assert result == 0
+    assert lines[0] == f"fixit {__version__}"
+    assert lines[1] == f"Python {platform.python_version()}"
+    assert lines[2].startswith("Repository: https://github.com/")
+
+
+def test_list_prints_known_commands(capsys):
+    result = main(["list"])
+
+    assert result == 0
+    out = capsys.readouterr().out
+    for name in ("anagram", "palindrome", "wc"):
+        assert f"{name}: " in out
+
+
+def test_list_is_sorted_alphabetically(capsys):
+    result = main(["list"])
+
+    assert result == 0
+    names = [line.split(":")[0] for line in capsys.readouterr().out.splitlines()]
+    assert names == sorted(names)
+    assert len(names) >= 10
+def test_help_flag_exits_with_code_zero(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--help"])
+
+    assert exc_info.value.code == 0
+    assert "usage:" in capsys.readouterr().out.lower()
+
+def test_short_help_flag_exits_with_code_zero(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main(["-h"])
+
+    assert exc_info.value.code == 0
+    assert "usage:" in capsys.readouterr().out.lower()
+
+def test_version_flag_exits_with_code_zero(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--version"])
+
+    assert exc_info.value.code == 0
+    assert "fixit" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["palindrome", "level"],
+        ["reverse", "a b"],
+        ["wc", "hello world"],
+        ["roman", "1994"],
+        ["prime", "29"],
+    ],
+)
+def test_successful_commands_return_exit_code_zero(args):
+    assert main(args) == 0
+   
