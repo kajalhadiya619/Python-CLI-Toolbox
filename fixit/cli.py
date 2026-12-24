@@ -31,6 +31,7 @@ from fixit import (
     lorem,
     morse,
     numbers,
+    organizer,
     password,
     percent,
     primes,
@@ -393,6 +394,16 @@ def run_url_decode(args: argparse.Namespace) -> None:
     print(urls.url_decode(args.text))
 
 
+def run_organize(args: argparse.Namespace) -> None:
+    """Organize files in a directory into category folders by extension."""
+    summary = organizer.organize_directory(
+        args.directory,
+        dry_run=args.dry_run,
+        include_hidden=args.include_hidden,
+    )
+    print(organizer.format_summary(summary))
+
+
 COMMAND_DESCRIPTIONS = {
     "about": "show the fixit version, Python version and repository URL",
     "acronym": "build an acronym from the first letter of every word",
@@ -427,6 +438,7 @@ COMMAND_DESCRIPTIONS = {
     "list": "list every command with a short description",
     "lorem": "generate lorem ipsum text",
     "morse": "encode or decode Morse code",
+    "organize": "organize files in a directory by extension",
     "palindrome": "check if text is a palindrome",
     "password": "generate a password",
     "percent": "calculate a percentage of a number",
@@ -554,6 +566,7 @@ COMMAND_TABLE = {
     "completion": run_completion,
     "url-encode": run_url_encode,
     "url-decode": run_url_decode,
+    "organize": run_organize,
 }
 
 def finite_float(value: str) -> float:
@@ -908,6 +921,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     comp = sub.add_parser("completion", help="print a shell completion script")
     comp.add_argument("shell", choices=["bash"], help="shell to generate a script for")
+
+    org = sub.add_parser(
+        "organize", help="organize files in a directory by extension"
+    )
+    org.add_argument(
+        "directory",
+        nargs="?",
+        type=Path,
+        default=Path("."),
+        help="directory to organize (default: current directory)",
+    )
+    org.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="preview file movements without creating folders or moving files",
+    )
+    org.add_argument(
+        "--include-hidden",
+        action="store_true",
+        help="include hidden files starting with a dot",
+    )
 
     return parser
 
